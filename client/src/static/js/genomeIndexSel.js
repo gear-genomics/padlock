@@ -13,7 +13,7 @@ document.addEventListener("DOMContentLoaded", function() {
     })
     .catch(err => {
       let errorMessage = err
-      if (err.response) {
+      if (err.response && err.response.data && Array.isArray(err.response.data.errors)) {
         errorMessage = err.response.data.errors
           .map(error => error.title)
           .join('; ')
@@ -23,16 +23,19 @@ document.addEventListener("DOMContentLoaded", function() {
 });
 
 function handleSuccess(res) {
-  var rhtml = '<select class="form-control" id="genome-select">\n'
+  var select = document.createElement('select')
+  select.className = 'form-control'
+  select.id = 'genome-select'
   for (var i = 0; i < res.length; i++) {
-    rhtml += '  <option value="' + res[i].file + '"'
+    var option = document.createElement('option')
+    option.value = res[i].file
+    option.textContent = res[i].name
     if (res[i].preselect == true) {
-      rhtml += ' selected'
+      option.selected = true
     }
-    rhtml += '>' + res[i].name + '</option>\n'
+    select.appendChild(option)
   }
-  rhtml += '</select>\n'
-  targetGenomes.innerHTML = rhtml
+  targetGenomes.replaceChildren(select)
 }
 
 

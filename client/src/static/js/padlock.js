@@ -1,5 +1,3 @@
-import { saveAs } from 'file-saver'
-
 const API_URL = process.env.API_URL
 
 $('#mainTab a').on('click', function(e) {
@@ -51,7 +49,9 @@ function run() {
   const codeL = Number.parseInt(codeLength.value, 10)
 
   const formData = new FormData()
-  formData.append('barcodeFile', barcodeFile.files[0])
+  if (barcodeFile.files.length > 0) {
+    formData.append('barcodeFile', barcodeFile.files[0])
+  }
   formData.append('geneText', document.getElementById('geneText').value)
   formData.append('attrGtf', document.getElementById('attrGtf').value)
   formData.append('featGtf', document.getElementById('featGtf').value)
@@ -70,6 +70,10 @@ function run() {
 
   hideElement(resultContainer)
   hideElement(resultError)
+  if (Number.isNaN(aLength) || aLength < 10 || aLength > 30) {
+    showError('Probe arm length needs to be a number in the interval [10, 30]!')
+    return
+  }
   showElement(resultInfo)
 
   axios
@@ -80,19 +84,38 @@ function run() {
       }
     })
     .catch(err => {
-      let errorMessage = err
-      if (err.response) {
+      let errorMessage = String(err)
+      if (err.response && err.response.data && Array.isArray(err.response.data.errors)) {
         errorMessage = err.response.data.errors
           .map(error => error.title)
           .join('; ')
       }
-      hideElement(resultInfo)
-      showElement(resultError)
-      resultError.querySelector('#error-message').textContent = errorMessage
+      showError(errorMessage)
     })
 }
 
+function showError(message) {
+  hideElement(resultInfo)
+  hideElement(resultContainer)
+  showElement(resultError)
+  resultError.querySelector('#error-message').textContent = message
+}
+
+// Results contain user-provided names and sequences, never insert them as HTML
+function esc(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 function handleSuccess(data) {
+  if (!data || !data.data || !Array.isArray(data.data.columns) || !Array.isArray(data.data.rows)) {
+    showError('The result does not contain any padlock probes.')
+    return
+  }
   hideElement(resultInfo)
   hideElement(resultError)
   showElement(resultContainer)
@@ -101,30 +124,37 @@ function handleSuccess(data) {
   downloadUrl = data.url
   linkTsv.href = `${API_URL}/${downloadUrl}/tsv`
 
-  renderPadlockTable(padlockTable, data.data)
+  renderPadlockTable(padlockTable, data.data, data.errors)
 }
 
-function renderPadlockTable(container, padlocks) {
+function renderPadlockTable(container, padlocks, messages) {
+  const warnings =
+    Array.isArray(messages) && messages.length > 0
+      ? `<div class="alert alert-warning" role="alert">${messages
+          .map(message => esc(message.title))
+          .join('<br />')}</div>`
+      : ''
+  const renderCell = (value, j) => {
+    const title = esc(padlocks.columns[j])
+    const text = String(value)
+    if (/^https:\/\/genome\.ucsc\.edu\/[^\s"'<>]+$/.test(text)) {
+      return `<td title="${title}"><a href="${esc(text)}" target="_blank" rel="noopener">Link</a></td>`
+    }
+    return `<td title="${title}">${esc(text)}</td>`
+  }
   const html = `
+    ${warnings}
     <table class="table table-sm table-striped table-hover">
       <thead>
         <tr>
           ${padlocks.columns
-            .map(title => `<th scope="col">${title}</th>`)
+            .map(title => `<th scope="col">${esc(title)}</th>`)
             .join('')}
         </tr>
       </thead>
       <tbody>
         ${padlocks.rows
-          .map(
-            (row, i) => `<tr>
-            ${row
-              .map(
-                  (value, j) => { if (value.startsWith('https://')) { return `<td title="${padlocks.columns[j]}"><a href="${value}" target="_blank">Link</a></td>` } else { return `<td title="${padlocks.columns[j]}">${value}</td>` } }
-              )
-              .join('')}
-          </tr>`
-          )
+          .map(row => `<tr>${row.map(renderCell).join('')}</tr>`)
           .join('')}
       </tbody>
     </table>
